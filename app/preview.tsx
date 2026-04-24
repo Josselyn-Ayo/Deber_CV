@@ -2,7 +2,15 @@
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import React, { useMemo, useState } from "react";
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  Alert,
+  Share as NativeShare,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { CVPreview } from "../components/CVPreview";
 import { EPN_COLORS, EPN_UI } from "../constants/epn-theme";
 import { useCVContext } from "../context/CVContext";
@@ -31,6 +39,12 @@ export default function CVPreviewScreen() {
     try {
       setIsExporting(true);
       const html = buildCVPdfHtml(cvData);
+
+      if (Platform.OS === "web") {
+        await Print.printAsync({ html });
+        return;
+      }
+
       const { uri } = await Print.printToFileAsync({ html });
 
       const canShare = await Sharing.isAvailableAsync();
@@ -39,15 +53,42 @@ export default function CVPreviewScreen() {
         return;
       }
 
-      await Sharing.shareAsync(uri, {
-        mimeType: "application/pdf",
-        dialogTitle: "Compartir CV en PDF",
-        UTI: ".pdf",
-      });
-    } catch {
+      try {
+        if (Platform.OS === "ios") {
+          await Sharing.shareAsync(uri, {
+            mimeType: "application/pdf",
+            dialogTitle: "Compartir CV en PDF",
+            UTI: "com.adobe.pdf",
+          });
+        } else {
+          await Sharing.shareAsync(uri, {
+            mimeType: "application/pdf",
+            dialogTitle: "Compartir CV en PDF",
+          });
+        }
+      } catch (shareError) {
+        console.error("Error al compartir PDF:", shareError);
+
+        try {
+          // Fallback nativo para Android cuando expo-sharing no abre el chooser.
+          await NativeShare.share({
+            title: "Compartir CV en PDF",
+            message: "Te comparto mi CV en PDF",
+            url: uri,
+          });
+        } catch (nativeShareError) {
+          console.error("Fallback de compartición falló:", nativeShareError);
+          Alert.alert(
+            "PDF generado",
+            `Se generó el PDF, pero no se pudo abrir el menú de compartir. Archivo: ${uri}`
+          );
+        }
+      }
+    } catch (error) {
+      console.error("Error al generar PDF:", error);
       Alert.alert(
         "Error",
-        "No se pudo generar o compartir el PDF. Intenta nuevamente."
+        "No se pudo generar el PDF. Verifica que tengas datos en el CV e intenta nuevamente."
       );
     } finally {
       setIsExporting(false);
